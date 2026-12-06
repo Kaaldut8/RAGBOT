@@ -21,7 +21,7 @@ app=FastAPI(title='RAGBOT',docs_url='/api/docs')
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://ragbot.raghavmaheshwari0803.workers.dev"],
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
