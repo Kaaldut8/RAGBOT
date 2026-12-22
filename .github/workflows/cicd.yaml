@@ -115,26 +115,13 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       # ----------------------------------------
-      # GROQ AUTHENTICATION
-      # ----------------------------------------
-
-      - name: Configure GROQ Credentials
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GROQ_CHAT_MODEL: ${{ secrets.GROQ_CHAT_MODEL }}
-        run: |
-          set -euo pipefail
-          test -n "$GROQ_API_KEY"
-          test -n "$GROQ_CHAT_MODEL"
-          echo "Groq credentials configured"
-      
-      # ----------------------------------------
       # GEMINI AUTHENTICATION
       # ----------------------------------------
 
       - name: Configure GEMINI Credentials
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHAT_MODEL: ${{ secrets.GEMINI_CHAT_MODEL }}
           GEMINI_EMBED_MODEL: ${{ secrets.GEMINI_EMBED_MODEL }}
         run: |
           set -euo pipefail
@@ -205,10 +192,8 @@ jobs:
           RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
           RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
 
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GROQ_CHAT_MODEL: ${{ secrets.GROQ_CHAT_MODEL }}
-
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHAT_MODEL: ${{ secrets.GEMINI_CHAT_MODEL }}
           GEMINI_EMBED_MODEL: ${{ secrets.GEMINI_EMBED_MODEL }}
 
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
@@ -235,9 +220,8 @@ jobs:
             RIUS_SERVICE_NAME
             RIUS_DISABLED
             RIUS_CAPTURE_CONTENT
-            GROQ_API_KEY
-            GROQ_CHAT_MODEL
             GEMINI_API_KEY
+            GEMINI_CHAT_MODEL
             GEMINI_EMBED_MODEL
             HITL_ENABLED
             MEMORY_TURNS
@@ -296,12 +280,9 @@ jobs:
           RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
           RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
 
-          # Groq
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GROQ_CHAT_MODEL: ${{ secrets.GROQ_CHAT_MODEL }}
-
           # Gemini
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHAT_MODEL: ${{ secrets.GEMINI_CHAT_MODEL }}
           GEMINI_EMBED_MODEL: ${{ secrets.GEMINI_EMBED_MODEL }}
 
           # Application
@@ -332,9 +313,8 @@ jobs:
             -e RIUS_SERVICE_NAME \
             -e RIUS_DISABLED \
             -e RIUS_CAPTURE_CONTENT \
-            -e GROQ_API_KEY \
-            -e GROQ_CHAT_MODEL \
             -e GEMINI_API_KEY \
+            -e GEMINI_CHAT_MODEL \
             -e GEMINI_EMBED_MODEL \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
