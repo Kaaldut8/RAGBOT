@@ -1,33 +1,29 @@
-
+"""Create missing RAGBOT source and configuration placeholders in the current directory."""
 from pathlib import Path
 
-# Project folders
-folders = [
-    "app",
-    "app/templates",
-    "app/static/css",
-    "app/static/js",
-    "worker",
-    "infra",
-    "scripts",
-    "docs",
-]
-
-# Project files
+# Generated lockfiles and binary assets are not empty-file placeholders.
 files = [
     # Root files
     "requirements.txt",
+    "pyproject.toml",
+    ".python-version",
     ".env",
     ".env.example",
     ".gitignore",
     "README.md",
+
+    # Deployment
+    "Dockerfile",
+    ".github/workflows/cicd.yaml",
 
     # Backend
     "app/__init__.py",
     "app/main.py",
     "app/config.py",
     "app/db.py",
+    "app/demo_context.py",
     "app/aws.py",
+    "app/gemini.py",
     "app/vector.py",
     "app/rag.py",
     "app/memory.py",
@@ -36,9 +32,9 @@ files = [
     "app/observability.py",
 
     # Frontend
-    "app/templates/index.html",
-    "app/static/css/styles.css",
-    "app/static/js/app.js",
+    "frontend/index.html",
+    "frontend/static/css/styles.css",
+    "frontend/static/js/app.js",
 
     # Document ingestion
     "worker/__init__.py",
@@ -48,23 +44,29 @@ files = [
     "infra/schema.sql",
     "scripts/init_db.py",
 
+    # Tests
+    "test.py",
+    "test/bedrock_test.py",
+    "test/test.py",
+
     # Documentation
-    "docs/SETUP.md",
+    "docs/1. Complete_Setup_and_Testing_Guide.md",
+    "docs/2. Render_PostgreSQL_VSCode_SQLTools_Setup.md",
+    "docs/3. Atlas_Implementation_Steps.md",
 ]
 
 
 def create_structure():
-    for folder in folders:
-        Path(folder).mkdir(parents=True, exist_ok=True)
-
+    created = 0
     for file in files:
         path = Path(file)
+        if path.is_file():
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch(exist_ok=True)
+        path.touch(exist_ok=False)
+        created += 1
 
-    print("Project folders and files created successfully!")
-    print(f"Total folders: {len(folders)}")
-    print(f"Total files: {len(files)}")
+    print(f"Created {created} files. Left {len(files) - created} existing files unchanged.")
 
 
 if __name__ == "__main__":

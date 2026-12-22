@@ -2,7 +2,7 @@
 
 # RAGBOT Enterprise AI
 
-### Enterprise Knowledge Assistant with RAG, LangGraph, AWS Bedrock, Groq, Gemini, and Automated AWS Deployment
+### Enterprise Knowledge Assistant with RAG, LangGraph, Gemini, and Automated AWS Deployment
 
 **Document intelligence · Conversational memory · Guardrails · Human review · Observability · CI/CD**
 
@@ -14,7 +14,7 @@
 
 ## Overview
 
-**RAGBOT Enterprise AI** is a full-stack, educational enterprise knowledge assistant that answers natural-language questions over uploaded organizational documents using retrieval-augmented generation (RAG). It combines a FastAPI backend, LangGraph orchestration, Amazon Bedrock models, Pinecone vector search, and PostgreSQL-backed conversation history with an HTML/CSS/JavaScript interface.
+**RAGBOT Enterprise AI** is a full-stack, educational enterprise knowledge assistant that answers natural-language questions over uploaded organizational documents using retrieval-augmented generation (RAG). It combines a FastAPI backend, LangGraph orchestration, Gemini chat and embeddings, Pinecone vector search, and PostgreSQL-backed conversation history with an HTML/CSS/JavaScript interface.
 
 The project demonstrates how to connect document ingestion, grounded question answering, safety checks, human-in-the-loop (HITL) review, operational auditing, and observability into one AI application. It also includes a deployment approach using **Docker, Amazon ECR, Amazon EC2, and GitHub Actions with a self-hosted runner**.
 
@@ -25,7 +25,7 @@ The project demonstrates how to connect document ingestion, grounded question an
 | Capability | Description |
 | --- | --- |
 | Document ingestion | Browser uploads files directly to private Amazon S3 using presigned URLs; the backend processes and indexes them. |
-| Enterprise RAG | Retrieve relevant chunks from Pinecone and generate grounded answers using Amazon Bedrock. |
+| Enterprise RAG | Retrieve relevant chunks from Pinecone and generate grounded answers using Gemini. |
 | LangGraph workflow | Coordinate retrieval, generation, guardrail checks, and conversational context. |
 | Conversation memory | Persist chat turns in PostgreSQL and reuse recent history for follow-up questions. |
 | Guardrails | Apply deterministic input/output checks; behavior depends on the implemented rules. |
@@ -42,8 +42,8 @@ The project demonstrates how to connect document ingestion, grounded question an
 | Backend | Python, FastAPI, Uvicorn | APIs and application server |
 | Frontend | HTML, CSS, JavaScript | Browser-based user interface |
 | Orchestration | LangGraph | Stateful RAG workflow |
-| LLM | Amazon Bedrock — Nova Lite | Response generation |
-| Embeddings | Amazon Bedrock — Titan Text Embeddings V2 | Document and query vectors (1,024 dimensions in this project) |
+| LLM | `gemini-3.5-flash-lite` | Response generation |
+| Embeddings | `gemini-embedding-001` | Document and query vectors (768 dimensions in this project) |
 | Vector database | Pinecone | Semantic retrieval and document chunk indexing |
 | Object storage | Amazon S3 | Original uploaded documents |
 | Relational database | PostgreSQL on Render | Document metadata, conversations, approvals, feedback, audit |
@@ -65,22 +65,25 @@ flowchart TD
     U -->|Upload complete| API
     API --> ING[Document ingestion]
     ING -->|Read file| S3
-    ING -->|Create embeddings| TITAN[Bedrock Titan Embeddings V2]
+    ING -->|Create embeddings| EMBED[Gemini embeddings]
     ING -->|Upsert vectors| PC[Pinecone]
     ING --> DB[(Render PostgreSQL)]
 
     U -->|Ask question| API
     API --> GR[LangGraph RAG + guardrails]
-    GR -->|Conversation history| DB
+    API -->|Conversation history| DB
+    GR -->|Embed query| EMBED
     GR -->|Vector retrieval| PC
-    GR -->|Generate answer| NOVA[Bedrock Nova Lite]
+    GR -->|Generate answer| CHAT[Gemini chat]
     GR -->|Answer + sources| API
     API --> U
     API -->|Approvals, feedback, audit| DB
     API -.->|Configured traces| RIUS[GlassFlow Rius]
 ```
 
-> **Ingestion note:** In the reference implementation, upload completion can perform ingestion synchronously. For larger documents and production traffic, move ingestion to a durable asynchronous worker or job service.
+The upload completion endpoint runs `worker/ingest.py` synchronously. Each new upload creates a document ID, even for an identical file. Completing an already indexed document again skips ingestion.
+
+Both ingestion and retrieval call `app/gemini.py` with the same API key. If the existing Pinecone index already uses `gemini-embedding-001` at 768 dimensions, switching the chat model requires no reindexing.
 
 ### AWS CI/CD deployment architecture
 
@@ -88,35 +91,40 @@ flowchart TD
 flowchart LR
     DEV[Developer] -->|Git push to main| GH[GitHub repository]
     GH -->|Trigger| GA[GitHub Actions]
-    GA --> CI[CI: source checks / tests]
+    GA --> CI[Python syntax check]
     CI --> BUILD[CD: Docker build]
     BUILD -->|Push versioned image| ECR[Amazon ECR]
     ECR -->|Pull image| EC2[Amazon EC2]
     GA -->|Deployment job| RUNNER[Self-hosted GitHub runner on EC2]
     RUNNER -->|Stop old / run new container| EC2
-    EC2 --> DOCKER[Docker container: FastAPI + UI]
-    DOCKER --> SERVICES[Bedrock · S3 · Pinecone · PostgreSQL · Rius]
+    EC2 --> DOCKER[Docker container running FastAPI]
+    DOCKER --> SERVICES[Gemini · S3 · Pinecone · PostgreSQL · Rius]
 ```
 
-**Deployment flow:** A commit to `main` triggers GitHub Actions. The CI job runs configured checks; the delivery job builds and pushes an image tagged with the Git commit SHA to ECR. The deployment job runs on the trusted EC2 self-hosted runner, pulls that image, and replaces the application container. The instance needs outbound access to the external services.
+The workflow deploys the backend. Host `frontend/` separately and point `window.RAGBOT_API_URL` in `frontend/index.html` at the backend. A push that changes only `README.md` or files under `frontend/` skips deployment.
 
 ## Repository Structure
 
 ```text
 .
 ├── app/
-│   ├── main.py                 # FastAPI routes and UI serving
+│   ├── main.py                 # FastAPI routes
 │   ├── graph.py                # LangGraph workflow
-│   ├── rag.py                  # RAG integration
+│   ├── rag.py                  # Re-exports the chat graph
 │   ├── vector.py               # Pinecone operations
-│   ├── aws.py                  # AWS clients
+│   ├── aws.py                  # S3 client and separate Bedrock helpers
+│   ├── gemini.py               # Embeddings and grounded answers
 │   ├── db.py                   # PostgreSQL access and audit
 │   ├── memory.py               # Conversation persistence
 │   ├── guardrails.py           # Input/output safety checks
 │   ├── observability.py        # Rius initialization
-│   ├── config.py               # Runtime configuration
-│   ├── templates/              # HTML templates
+│   └── config.py               # Runtime configuration
+├── frontend/
+│   ├── index.html              # Browser UI and backend URL
 │   └── static/                 # CSS and JavaScript
+├── test/
+│   ├── test.py                 # Live Gemini smoke test
+│   └── bedrock_test.py         # Separate Bedrock test
 ├── worker/
 │   └── ingest.py               # File processing and indexing
 ├── infra/
@@ -130,28 +138,25 @@ flowchart LR
 └── .github/workflows/         # GitHub Actions pipelines
 ```
 
-> Repository layout reflects the project modules discussed here; keep this section aligned with the files in your actual GitHub repository. The CI/CD workflow must be added if it is not yet committed.
-
 ## Prerequisites
 
-- Python 3.11+ and pip (use the version compatible with your dependencies)
-- Docker Desktop or Docker Engine for container testing
-- AWS account with access to S3 and the required Amazon Bedrock models
-- Pinecone account and API key
-- PostgreSQL database (the project uses Render)
-- Optional GlassFlow Rius account
-- For deployment: ECR repository, EC2 Linux instance, GitHub repository, and a registered self-hosted GitHub Actions runner
+- Python 3.12 and pip or uv
+- One Gemini API key for chat and embeddings
+- AWS credentials with read and write access to the private S3 bucket
+- Pinecone API key and PostgreSQL connection URL
+- Optional GlassFlow Rius account for local tracing
+- Docker for container testing, plus ECR and EC2 for deployment
 
 ## Quick Start
 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
-cd YOUR_REPOSITORY
+git clone https://github.com/Kaaldut8/RAGBOT.git
+cd RAGBOT
 ```
 
-Replace the placeholders with your actual repository URL and folder name.
+For Windows setup and a complete upload-to-chat walkthrough, see the [setup and testing guide](docs/1.%20Complete_Setup_and_Testing_Guide.md).
 
 ### 2. Create a virtual environment
 
@@ -179,50 +184,54 @@ python -m pip install -r requirements.txt
 
 ### 4. Configure environment variables
 
-Copy `.env.example` to `.env`, then update the values for your environment:
+Create `.env` in the project root. Keep an existing file if you already have one. This example uses the AWS default credential chain. If you copy `.env.example`, remove the placeholder AWS keys when using a profile and keep only one `EMBED_DIM=768` line.
 
 ```dotenv
 AWS_REGION=us-east-1
 S3_BUCKET=your-private-document-bucket
-BEDROCK_EMBED_MODEL=amazon.titan-embed-text-v2:0
-BEDROCK_CHAT_MODEL=amazon.nova-lite-v1:0
-EMBED_DIM=1024
-
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_CHAT_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBED_MODEL=gemini-embedding-001
+EMBED_DIM=768
 PINECONE_API_KEY=your-pinecone-key
 PINECONE_INDEX_NAME=ragbot-index
 PINECONE_CLOUD=aws
 PINECONE_REGION=us-east-1
-
+PINECONE_READY_TIMEOUT=180
 DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
-
 HITL_ENABLED=true
 MEMORY_TURNS=6
-
-RIUS_API_KEY=
-RIUS_SERVICE_NAME=ragbot-enterprise
-RIUS_DISABLED=false
-RIUS_CAPTURE_CONTENT=false
+RIUS_DISABLED=true
 ```
 
-For local AWS access, use an appropriate AWS credential provider (for example, an AWS profile or environment credentials). **On EC2, prefer an IAM instance role** and do not put long-lived AWS keys into Docker images or GitHub secrets.
+Never commit `.env`. The active chat and embedding paths use the Gemini API. The separate Bedrock helpers in `app/aws.py` are available for `test/bedrock_test.py`.
 
-Never commit `.env` or any real secrets. The exact supported variable names are defined in `app/config.py` and `.env.example`; use those files as the source of truth.
-
-### 5. Initialize PostgreSQL
+### 5. Check Gemini and initialize PostgreSQL
 
 ```bash
+python test/test.py
 python scripts/init_db.py
 ```
 
-Ensure your database is reachable and the schema is initialized before starting the application. The Pinecone index can be created automatically by the indexing path if the configured account permits it.
+The Gemini test sends synthetic text to both models and checks the vector size and a cited answer. It does not upload a file or write to Pinecone. The database script creates missing tables and checks for all five tables.
 
-### 6. Run FastAPI
+### 6. Run the API and browser UI
+
+Use two terminals from the repository root. Run the backend on port 8001 so the browser can use port 8000, which matches the S3 CORS example below.
 
 ```bash
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Open **http://127.0.0.1:8000**. FastAPI documentation, if enabled in your version, is available at **http://127.0.0.1:8000/api/docs**.
+The checked-in frontend targets the deployed API. For local testing, temporarily set `window.RAGBOT_API_URL` in `frontend/index.html` to `http://127.0.0.1:8001`. Restore the deployed URL before publishing. Alternatively, the [PowerShell walkthrough](docs/1.%20Complete_Setup_and_Testing_Guide.md#6-run-the-frontend) serves a temporary copy without editing tracked files.
+
+In the second terminal, serve the locally configured frontend.
+
+```bash
+python -m http.server 8000 --bind 127.0.0.1 --directory frontend
+```
+
+Open [the UI](http://127.0.0.1:8000/) or [FastAPI docs](http://127.0.0.1:8001/api/docs). The [API root](http://127.0.0.1:8001/) returns JSON.
 
 ### 7. Configure S3 CORS for browser uploads
 
@@ -257,65 +266,36 @@ Run it locally:
 
 ```bash
 docker run --rm --name ragbot-enterprise-ai \
-  --env-file .env -p 8000:8000 ragbot-enterprise-ai:local
+  --env-file .env -p 127.0.0.1:8001:8000 ragbot-enterprise-ai:local
 ```
 
-On Linux, if using an AWS profile instead of environment credentials, provide credentials through a secure supported mechanism. For the EC2 deployment, the container should use the instance role's credentials.
+This runs the API in place of the local Uvicorn command. The container needs AWS credentials for S3. Host profiles are not automatically available inside it. The frontend still runs separately.
 
 ## CI/CD Deployment to AWS
 
-This repository's intended deployment pattern uses **GitHub Actions + Amazon ECR + an EC2 self-hosted runner + Docker**.
+[The GitHub Actions workflow](.github/workflows/cicd.yaml) runs on eligible pushes to `main` and manual dispatches. It checks Python syntax with `compileall`, builds a Docker image tagged with the commit SHA, pushes to ECR, and deploys on a self-hosted EC2 runner. Run `python test/test.py` separately to check live Gemini calls.
 
 ### AWS resources
 
-1. **ECR:** Create a private repository named `ragbot-enterprise-ai` (or choose your own name).
-2. **EC2:** Launch a Linux instance with Docker, AWS CLI, and a GitHub Actions self-hosted runner. Restrict network access and protect the runner.
-3. **EC2 IAM role:** Grant the permissions required to pull ECR images and invoke the application services (Bedrock and the specific S3 bucket). Avoid permanent access keys on the instance.
-4. **GitHub IAM role:** Configure GitHub Actions OIDC for temporary credentials, with permissions to push to the target ECR repository and a trust policy restricted to your repository/branch.
-5. **Runtime configuration:** Store the application environment securely on EC2 (for a basic demo, `/opt/ragbot/.env` with restrictive permissions; prefer a managed secret store in production).
+1. Create a private ECR repository. Give the workflow credentials access to push and pull images and the application access to read and write its S3 objects.
+2. Install Docker, the AWS CLI and a GitHub Actions runner on a Linux x64 EC2 instance. Register the runner with the additional label `ragbot-ec2`. The runner user must be able to run Docker.
+3. Configure the GitHub `production` environment. The workflow reads AWS access keys from secrets and passes them to the container. It does not use OIDC or an EC2 environment file.
 
 ### GitHub Actions configuration
 
-Add the following repository **Variables** under `Settings → Secrets and variables → Actions → Variables`:
-
-| Name | Example |
+| Purpose | Required secret names |
 | --- | --- |
-| `AWS_REGION` | `us-east-1` |
-| `ECR_REPOSITORY_NAME` | `ragbot-enterprise-ai` |
+| AWS and ECR | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `ECR_REPOSITORY_NAME` |
+| Storage | `S3_BUCKET`, `DATABASE_URL` |
+| Gemini | `GEMINI_API_KEY`, `GEMINI_EMBED_MODEL`, `EMBED_DIM` |
+| Pinecone | `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION`, `PINECONE_READY_TIMEOUT` |
+| Application | `HITL_ENABLED`, `MEMORY_TURNS` |
+| Tracing | `RIUS_API_KEY`, `RIUS_SERVICE_NAME`, `RIUS_DISABLED`, `RIUS_CAPTURE_CONTENT` |
+| Legacy Bedrock settings | `BEDROCK_EMBED_MODEL`, `BEDROCK_CHAT_MODEL` |
 
-Add this repository **Secret**:
+Use the repository name alone for `ECR_REPOSITORY_NAME`. The optional `GEMINI_CHAT_MODEL` secret defaults to `gemini-3.5-flash-lite`. Set `GEMINI_EMBED_MODEL=gemini-embedding-001` and `EMBED_DIM=768` for the documented index.
 
-| Name | Purpose |
-| --- | --- |
-| `AWS_ROLE_ARN` | ARN of the AWS IAM role assumed by GitHub Actions using OIDC |
-
-**Important:** `ECR_REPOSITORY_NAME` is just the name, **not** the full ECR URI. The ECR login action provides the registry URL.
-
-The deployment workflow should:
-
-1. Trigger on a push to `main` (optionally ignore README-only changes).
-2. Run genuine linting and tests as they are added. A Python syntax check is not a substitute for tests.
-3. Authenticate to AWS using OIDC.
-4. Build the Docker image and tag it with `${{ github.sha }}`.
-5. Push the image to ECR.
-6. Run the deployment job on the trusted EC2 runner (`runs-on: [self-hosted, linux, x64, ragbot-ec2]`, if that label is registered).
-7. Pull the exact image, replace the container, and verify application health.
-
-Example deployment commands executed **on the EC2 runner**:
-
-```bash
-# IMAGE is the full image URI produced by the build job.
-docker pull "$IMAGE"
-docker rm -f ragbot-enterprise-ai || true
-docker run -d \
-  --name ragbot-enterprise-ai \
-  --restart unless-stopped \
-  --env-file /opt/ragbot/.env \
-  -p 8000:8000 \
-  "$IMAGE"
-```
-
-> **Deployment caution:** This simple stop-and-replace strategy introduces downtime and does not provide automatic rollback. A successful `docker run` is not proof that the application is healthy; use the readiness endpoint and monitor logs. Avoid running untrusted pull-request code on the self-hosted runner.
+The deployment job requires nonempty Bedrock and Rius settings even when the application uses Gemini and tracing is disabled. Bedrock model IDs are listed in `.env.example`. The runner replaces the existing container before checking its status and calling `/` on port 8000. This can cause downtime and there is no automatic rollback.
 
 ### Verify the deployment
 
@@ -326,7 +306,7 @@ curl --fail http://127.0.0.1:8000/health/live
 curl --fail http://127.0.0.1:8000/health/ready
 ```
 
-The readiness endpoint may fail when required dependencies are unavailable; investigate the response and application logs. Use HTTPS and a reverse proxy/load balancer before opening the app to real users.
+Readiness checks PostgreSQL only. Verify S3, Pinecone and Gemini with a sample upload and question. Use HTTPS and a reverse proxy/load balancer before opening the app to real users.
 
 ## API Reference
 
@@ -334,9 +314,9 @@ Selected routes in the reference application:
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/` | Web application |
+| `GET` | `/` | Service status and API documentation path |
 | `GET` | `/health/live` | Liveness check |
-| `GET` | `/health/ready` | Readiness check |
+| `GET` | `/health/ready` | PostgreSQL connectivity check |
 | `POST` | `/api/documents/uploads` | Request document upload |
 | `POST` | `/api/documents/complete` | Complete upload and initiate processing |
 | `GET` | `/api/documents` | List documents |
@@ -383,25 +363,20 @@ This project intentionally prioritizes understandable implementation over produc
 | --- | --- |
 | Browser upload says “Failed to fetch” | S3 CORS, correct frontend origin, presigned URL, bucket permissions |
 | `No module named app` | Run commands from the repository root using `python -m uvicorn app.main:app` |
-| Pinecone indexing fails | API key, index region, 1,024-dimension configuration, quota |
-| Bedrock request fails | Model availability, region, IAM permissions, model IDs |
+| Pinecone indexing fails | API key, index region, 768-dimension configuration, quota |
+| Gemini request fails | Run `python test/test.py` and check `GEMINI_API_KEY`, the two model IDs and API quota |
 | Database connection fails | Render external URL, TLS setting, credentials, network access |
-| GitHub OIDC authentication fails | IAM trust policy, repository name, branch, audience |
-| ECR pull fails on EC2 | Instance IAM role, ECR permissions, region, Docker login |
+| GitHub AWS authentication fails | Check the AWS credentials and region in the production environment |
+| ECR pull fails on EC2 | Workflow credentials, ECR permissions, region, Docker login |
 | Deployment job stays queued | Self-hosted runner status and runner labels |
 | Container exits immediately | `docker logs ragbot-enterprise-ai`, missing environment variables |
 | Rius traces are missing | Instrumentation, configuration, API key, network access |
 
 ## Documentation
 
-Additional project documents may include:
-
-- `docs/SETUP.md` — environment and service setup
-- `docs/HITL_GUARDRAILS.md` — approval and guardrail behavior
-- `docs/RIUS_OBSERVABILITY.md` — tracing configuration and privacy
-- `docs/APPROVALS_TROUBLESHOOTING.md` — approval dashboard troubleshooting
-
-Keep the documentation links aligned with the files included in your repository.
+- [Setup and testing guide](docs/1.%20Complete_Setup_and_Testing_Guide.md)
+- [Render PostgreSQL in VS Code](docs/2.%20Render_PostgreSQL_VSCode_SQLTools_Setup.md)
+- [Implementation steps](docs/3.%20Atlas_Implementation_Steps.md)
 
 ## Project Scope
 
@@ -413,7 +388,7 @@ Issues and pull requests are welcome where enabled. For substantial changes, des
 
 ## License
 
-**License not yet specified.** Add a `LICENSE` file and update this section if you intend to release the repository under an open-source license.
+[MIT License](LICENSE)
 
 ---
 

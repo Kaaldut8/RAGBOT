@@ -2,8 +2,7 @@ from app.observability import trace
 from typing import TypedDict,Any
 from langgraph.graph import StateGraph,START,END
 # from app.aws import embed,answer
-from app.gemini import embed
-from app.groq import answer
+from app.gemini import embed, answer
 from app.vector import search
 from app.config import settings
 from app.guardrails import check_input,check_output

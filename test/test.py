@@ -1,55 +1,24 @@
+"""Run with python test/test.py from the project root."""
+import sys
+from pathlib import Path
 
-import os
-from dotenv import load_dotenv
-from groq import Groq
-from google import genai
-from google.genai import types
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-load_dotenv()
+from app.config import settings
+from app.gemini import answer, embed
 
-# Initialize Groq client
-groq_client = Groq(
-    api_key=os.getenv("GROQ_API_KEY")
-)
 
-# Initialize Gemini client
-gemini_client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY")
-)
+if __name__ == "__main__":
+    vector = embed("Hello Google Gemini")
+    if len(vector) != settings().embed_dim:
+        raise RuntimeError("Unexpected embedding dimension.")
+    print("Embedding dimension:", len(vector))
 
-# Test 1: Gemini Embeddings
-embedding_response = gemini_client.models.embed_content(
-    model=os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001"),
-    contents="Hello Google Gemini",
-    config=types.EmbedContentConfig(
-        task_type="RETRIEVAL_DOCUMENT",
-        output_dimensionality=int(os.getenv("EMBED_DIM"))
+    response = answer(
+        "How many days of annual leave are allowed? Cite the passage.",
+        "[1] The annual leave allowance is 15 days.",
     )
-)
-
-embedding = embedding_response.embeddings[0].values
-
-print("Embedding dimension:", len(embedding))
-
-
-# Test 2: Groq Chat
-chat_response = groq_client.chat.completions.create(
-    model=os.getenv("GROQ_CHAT_MODEL"),
-    messages=[
-        {
-            "role": "system",
-            "content": "You are a helpful AI assistant."
-        },
-        {
-            "role": "user",
-            "content": "Explain RAG in one sentence."
-        }
-    ],
-    max_tokens=200,
-    temperature=0.1
-)
-
-print(
-    "Groq Response:",
-    chat_response.choices[0].message.content
-)
+    if "15" not in response or "[1]" not in response:
+        raise RuntimeError(f"Expected a grounded answer with a citation, got {response!r}")
+    print("Gemini response:", response)

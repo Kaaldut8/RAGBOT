@@ -1,4 +1,4 @@
 from app.config import settings
 
 
-print(settings().groq_chat_model)
+print(settings().gemini_chat_model)
