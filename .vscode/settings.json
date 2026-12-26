@@ -8,11 +8,11 @@
             },
             "ssh": "Disabled",
             "previewLimit": 50,
-            "server": "dpg-dc38kdh5efls73b6b5ag-a.oregon-postgres.render.com",
+            "server": "dpg-dcnn83vlk1mc73clmru0-a.oregon-postgres.render.com",
             "port": 5432,
             "driver": "PostgreSQL",
             "name": "Render PostgreSQL",
-            "database": "ragbot_ai",
+            "database": "ragbot_ai_2q51",
             "username": "ragbot_user"
         }
     ]
